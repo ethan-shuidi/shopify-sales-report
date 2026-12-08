@@ -169,30 +169,32 @@ Shopify 返回的 Admin API token 有效期为 24 小时，程序会在每次任
 
 ### 经营效率（飞书多维表格）
 
-卡片里的「经营效率」区块（净MER / 独立站整体 ROI / 整体 ROI）来自飞书多维表格，**不是 Shopify 数据**——Shopify 拿不到广告花费，这块只能从底表取。
+卡片里的「经营效率」区块（ROI（仅ads））来自飞书多维表格，**不是 Shopify 数据**——ROI 需要广告花费，Shopify 拿不到。
 
-| 市场 | 底表 | 指标列 |
-|---|---|---|
-| US | 美国每日经营底表 `tbl3CnCFICLi3Ii9` | 净MER |
-| JP | 日本每日经营底表 `tbl3uOVA7Cy0rnY9` | 独立站整体ROI |
-| EU | EU Shopify销售每日底表 `tblOCYY4od9Tl97A` | 整体ROI |
+| 项目 | 值 |
+|---|---|
+| Base | x项目核心数据同步 `GEsVbDYCNaVAyRsTwqPcBwIfnLc` |
+| 表 | 独立站3国-黑五 `tblYFcPdlBMQlQT5` |
+| 指标列 | `ROI（仅ads）` |
+| 国家列 | US→`美国`、JP→`日本`、EU→`欧洲` |
 
-读取方式：`tenant_access_token`（应用身份）+ `GET /open-apis/base/v3/bases/{base}/tables/{table}/records`，只请求 `日期` 和指标两列，按日期倒序取 10 行。
+读取方式：`tenant_access_token`（应用身份）+ `base/v3` records，查询条件是「国家 = X 且 日期 < Tomorrow」，按日期倒序取 7 行。
 
-**为什么取 10 行而不是 1 行**：底表经常先插入当天行、指标后回填（EU 实测 11-26 行为 null），代码会跳过空值取「最近有值的一天」，并在卡片上标注实际日期。
+**为什么按日期过滤、取多行**：这张表里有大量未来日期的空行（如 2027-12-31），而且当天行往往先插入、值后回填（美国/欧洲的当天值经常是空的）。所以取第一条非空值，并在卡片上标注实际数据日期。
 
 需要的凭据（GitHub Secrets / 本地 `.env`）：
 
 | 变量 | 说明 |
 |---|---|
-| `FEISHU_APP_ID` | 应用 ID，如 `cli_ab82482242f85bf1` |
+| `FEISHU_APP_ID` | 应用 ID |
 | `FEISHU_APP_SECRET` | 应用密钥 |
 
-应用侧必须满足三个条件，缺一个都会失败：
+应用侧必须满足四个条件，缺一个都会失败：
 
 1. 开通 `base:record:read` + `base:table:read`
-2. **发布一个版本，且该版本包含「机器人」应用能力**——零能力应用无法被加为文档协作者（会报 `1063001 Invalid parameter`）
-3. 被加为该多维表格的协作者（可阅读）
+2. **发布版本时带上「机器人」应用能力**——零能力应用无法被加为文档协作者（报 `1063001 Invalid parameter`）
+3. 被加为该 Base 的协作者（可阅读）
+4. **如果 Base 开启了高级权限，还要在「数据表权限」里把目标表也授权给应用**——否则列表里看不到该表，读记录返回 `800030104 not_found`
 
 读不到时不会影响主报表：卡片显示「底表数据暂不可用」，页脚记录失败原因。
 

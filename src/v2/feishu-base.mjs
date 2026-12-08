@@ -1,16 +1,19 @@
-// 从飞书多维表格读取经营效率指标（净MER / 独立站ROI / 整体ROI）。
+// 从飞书多维表格读取经营效率指标（ROI（仅ads））。
 //
-// 用应用身份（tenant_access_token）读取，凭据来自 FEISHU_APP_ID / FEISHU_APP_SECRET。
-// 三个市场各有一张底表、一个指标列，只取「最新有值的一天」——因为底表经常
-// 已经插入当天行但指标还没回填（EU 就出现过），直接 limit=1 会拿到 null。
+// 底表：x项目核心数据同步 → 独立站3国-黑五（tblYFcPdlBMQlQT5）
+// 结构：一张表按「国家」+「日期」分行，指标列是「ROI（仅ads）」。
+// 注意：表里有大量未来日期的空行（如 2027-12-31），且当天行常常先插入、值后回填，
+// 所以按「国家 + 日期 < 明天」过滤、日期倒序，取第一条非空值。
 
-const BASE_TOKEN = "JOhHbynSMajxbPsQK1PcQXjdnwg";
+const BASE_TOKEN = "GEsVbDYCNaVAyRsTwqPcBwIfnLc";
+const TABLE_ID = "tblYFcPdlBMQlQT5";
+const METRIC_FIELD = "ROI（仅ads）";
 
-// market → 底表配置
-const TABLE_BY_MARKET = {
-  US: { tableId: "tbl3CnCFICLi3Ii9", field: "净MER", label: "净MER" },
-  JP: { tableId: "tbl3uOVA7Cy0rnY9", field: "独立站整体ROI", label: "独立站整体 ROI" },
-  EU: { tableId: "tblOCYY4od9Tl97A", field: "整体ROI", label: "整体 ROI" },
+// market → 国家列取值（注意是「欧洲」不是「欧盟」）
+const COUNTRY_BY_MARKET = {
+  US: "美国",
+  JP: "日本",
+  EU: "欧洲",
 };
 
 let cachedToken = null;
@@ -35,36 +38,45 @@ async function getTenantToken() {
 }
 
 /**
- * 读取某个市场的最新指标。
+ * 读取某个市场的最新 ROI（仅ads）。
  * @returns {Promise<{label: string, value: number, date: string} | null>} 失败或没数据时返回 null
  */
 export async function fetchEfficiency(market) {
-  const config = TABLE_BY_MARKET[market];
-  if (!config) return null;
+  const country = COUNTRY_BY_MARKET[market];
+  if (!country) return null;
 
   const token = await getTenantToken();
   const params = new URLSearchParams();
+  params.append("field_id", "国家");
   params.append("field_id", "日期");
-  params.append("field_id", config.field);
+  params.append("field_id", METRIC_FIELD);
+  params.append("filter", JSON.stringify({
+    logic: "and",
+    conditions: [
+      ["国家", "==", country],
+      // datetime 字段只支持 == / > / < / empty / non_empty
+      ["日期", "<", "Tomorrow"],
+    ],
+  }));
   params.append("sort", JSON.stringify([{ field: "日期", desc: true }]));
-  params.append("limit", "10");
+  params.append("limit", "7");
 
-  const url = `https://open.feishu.cn/open-apis/base/v3/bases/${BASE_TOKEN}/tables/${config.tableId}/records?${params}`;
+  const url = `https://open.feishu.cn/open-apis/base/v3/bases/${BASE_TOKEN}/tables/${TABLE_ID}/records?${params}`;
   const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   const body = await response.json();
   if (body.code !== 0) throw new Error(`读取底表失败: ${body.code} ${body.msg}`);
 
+  // 列式返回：[国家(数组), 日期, 指标]
   const rows = body.data?.data || [];
-  // 数据是列式返回：[日期, 指标]
-  const hit = rows.find((row) => row[1] !== null && row[1] !== undefined && row[1] !== "");
+  const hit = rows.find((row) => row[2] !== null && row[2] !== undefined && row[2] !== "");
   if (!hit) return null;
 
-  const value = Number(hit[1]);
+  const value = Number(hit[2]);
   if (!Number.isFinite(value)) return null;
 
   return {
-    label: config.label,
+    label: `${country} ROI（仅ads）`,
     value,
-    date: String(hit[0] || "").slice(0, 10),
+    date: String(hit[1] || "").slice(0, 10),
   };
 }
